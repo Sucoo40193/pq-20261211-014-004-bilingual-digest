@@ -106,6 +106,17 @@ export async function walk(page, origin, monitor) {
   await go(page, 'tray', 'stands');
   assert.equal(await tagged(page, 'publish').isDisabled(), false);
 
+  monitor.boundary('translate');
+  await page.getByRole('button', {name: '英文审校'}).click();
+  await page.locator('textarea[data-english=chalk]').fill('Two chalk lines crossed the board beside the turning queue.');
+  await page.locator('select[data-scope=chalk]').selectOption('general');
+  await confirmed(page, tagged(page, 'translate', 'chalk'), 'translation');
+  await page.waitForFunction(() => /待审校/u.test(document.querySelector('[data-translation-state=chalk]').textContent));
+  assert.equal(await tagged(page, 'publish').isDisabled(), false);
+  await confirmed(page, tagged(page, 'review', 'chalk'), 'review');
+  await page.waitForFunction(() => /已审定/u.test(document.querySelector('[data-translation-state=chalk]').textContent));
+  assert.match(await page.locator('[data-translation-state=chalk]').textContent(), /已审定/u);
+
   monitor.boundary('publish');
   const outcome = await lostPublication(page, origin);
   assert.equal(outcome.volume.sections[0].count, 3);
@@ -129,6 +140,11 @@ export async function walk(page, origin, monitor) {
   await page.getByRole('button', {name: '查找', exact: true}).click();
   await go(page, 'index-card', 'north-gate');
   await tagged(page, 'card-title', 'north-gate').waitFor();
+  await page.request.get(origin + '/api/volumes/2/stands/chalk').then(async reply => {
+    const card = await reply.json();
+    assert.equal(card.english.fallback, false);
+    assert.match(card.english.text, /Two chalk lines/u);
+  });
   const current = await page.request.get(origin + '/api/show').then(reply => reply.json());
   return {initial, final: await monitor.metrics(), requests: monitor.rows(),
     decision: {permission: denied.body.code, released: current.version, stands: current.sections[0].count,

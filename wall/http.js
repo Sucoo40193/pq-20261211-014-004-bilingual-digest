@@ -89,7 +89,7 @@ export function showroom(ledger, directory) {
       const url = new URL(request.url, 'http://localhost');
       const path = url.pathname;
       if (request.method === 'POST') {
-        const edit = path.match(/^\/api\/draft\/(layout|publish|contribute)$/u);
+        const edit = path.match(/^\/api\/draft\/(layout|publish|contribute|translation|review)$/u);
         requireRule(edit, 'not_found', '没有这个办理入口', 404);
         const result = ledger.commit(edit[1], request.headers['x-edit'], await payload(request));
         return json(response, result.replay ? 200 : 201, result);

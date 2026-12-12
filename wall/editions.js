@@ -4,11 +4,12 @@ import {artKey} from '../archives/art.js';
 import {collect} from '../curation/contribute.js';
 import {listIntake, inspectIntake} from '../curation/register.js';
 import {contrast, readiness} from '../curation/preview.js';
-import {arrange, known, release, listOf, requireRule, canFetchArtwork} from '../curation/rules.js';
+import {arrange, known, release, listOf, requireRule, canFetchArtwork, saveTranslations,
+  reviewTranslations} from '../curation/rules.js';
 
 const decode = row => row === undefined ? null : JSON.parse(row.value);
 const setup = Object.fromEntries(areas.map(section => [section.id, []]));
-const first = {revision: 0, slots: setup};
+const first = {revision: 0, slots: setup, translations: {}};
 const examplesById = new Map(examples.map(item => [item.id, {...item, artwork: artKey(item.id)}]));
 
 function canonical(value) {
@@ -47,11 +48,22 @@ export function editions(path, clock = () => new Date()) {
     return all;
   }
 
+  function seedTranslations() {
+    const items = [
+      ['north-gate', 'At every round someone carried the score to the north gate. I stood far off and still counted along with the crowd.', 'general'],
+      ['rounds', 'Each day I save the last lap for when the lights come on, walking it slowly beside my own shadow.', 'general'],
+      ['dusk', 'It was already dark when we queued to post our cards; the lamp above the entrance lit every envelope.', 'image'],
+    ];
+    return Object.fromEntries(items.map(([id, text, scope]) => [id, {text, scope, status: 'approved',
+      updatedAt: '2026-12-11T00:00:00.000Z', reviewedAt: '2026-12-11T00:00:00.000Z'}]));
+  }
+
   function bootstrap() {
     const state = {
       revision: 0,
       slots: {stands: [{id: 'north-gate', mode: 'image'}], loop: [{id: 'rounds', mode: 'image'}],
         lights: [{id: 'dusk', mode: 'image'}]},
+      translations: seedTranslations(),
     };
     const seed = release(state, examplesById, '初刊 · 走进体育场', 1, '2026-12-11T00:00:00.000Z');
     insert.run(1, seed.from, JSON.stringify(seed));
@@ -68,15 +80,20 @@ export function editions(path, clock = () => new Date()) {
   }
 
   function draft() {
-    const state = decode(staging.get()) ?? first;
+    const state = {...(decode(staging.get()) ?? first)};
+    state.translations = state.translations ?? {};
     const published = decode(current.get());
-    return {...state, latest: listOf(published), areas};
+    return {...state, readiness: readiness(state, allPosts()), latest: listOf(published), areas};
   }
-
   function catalogue(id) {
     known(id);
     const state = draft();
-    const items = [...allPosts().values()].filter(item => item.area === id).map(abstract);
+    const items = [...allPosts().values()].filter(item => item.area === id)
+      .map(post => {
+        const record = state.translations[post.id];
+        return {...abstract(post), translation: record
+          ? {status: record.status, scope: record.scope} : null};
+      });
     return {id, entries: items, picks: state.slots[id], revision: state.revision};
   }
 
@@ -112,6 +129,7 @@ export function editions(path, clock = () => new Date()) {
       let next = state;
       let offered = null;
       let letter = null;
+      let changed = null;
       const posts = allPosts();
       if (action === 'layout') {
         next = arrange(state, posts, input.area, input.picks);
@@ -119,7 +137,19 @@ export function editions(path, clock = () => new Date()) {
       } else if (action === 'contribute') {
         letter = collect(input, clock().toISOString());
         receive.run(letter.id, letter.area, JSON.stringify(letter));
+        const translation = letter.translation;
+        delete letter.translation;
         next = {...state, revision: state.revision + 1};
+        if (translation) {
+          next.translations = {...(state.translations ?? {}), [letter.id]: translation};
+        }
+        stage.run(JSON.stringify(next));
+      } else if (action === 'translation' || action === 'review') {
+        const saved = action === 'translation'
+          ? saveTranslations(state, posts, input, clock().toISOString())
+          : reviewTranslations(state, posts, input, clock().toISOString());
+        next = saved.state;
+        changed = saved.changed;
         stage.run(JSON.stringify(next));
       } else {
         requireRule(action === 'publish', 'unknown_action', '未知办理入口', 404);
@@ -128,7 +158,8 @@ export function editions(path, clock = () => new Date()) {
         offered = release(state, posts, input.name, past.version + 1, clock().toISOString());
         insert.run(offered.version, offered.from, JSON.stringify(offered));
       }
-      const output = {revision: next.revision, volume: offered ? listOf(offered) : null, letter: letter?.id ?? null};
+      const output = {revision: next.revision, volume: offered ? listOf(offered) : null,
+        letter: letter?.id ?? null, translations: changed};
       save.run(key, canonicalInput, JSON.stringify(output));
       db.exec('COMMIT');
       return {...output, replay: false};
@@ -138,9 +169,9 @@ export function editions(path, clock = () => new Date()) {
     }
   }
   function proof(section) {
-    const current = draft();
+    const state = draft();
     const posts = allPosts();
-    return section ? contrast(current, volume(current.latest.version), posts, section) : readiness(current, posts);
+    return section ? contrast(state, volume(state.latest.version), posts, section) : readiness(state, posts);
   }
 
   return {draft, catalogue, volume, bibliography, artwork, proof, commit,

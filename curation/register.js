@@ -1,4 +1,4 @@
-import {known, requireRule} from './rules.js';
+import {known, requireRule, translationOf} from './rules.js';
 
 export const topics = {
   all: '全部来信',
@@ -61,6 +61,9 @@ export function inspectIntake(posts, state, id, key) {
   const post = posts.get(key);
   requireRule(post?.area === id, 'missing_letter', '在该段找不到这封来信', 404);
   const selected = state.slots[id].find(item => item.id === key);
+  const translation = translationOf(state, key);
   return {id: key, area: id, title: post.title, story: post.story, nickname: post.nickname,
-    consent: post.consent, current: selected?.mode ?? null, revision: state.revision};
+    consent: post.consent, current: selected?.mode ?? null, revision: state.revision,
+    translation: translation && {status: translation.status, scope: translation.scope,
+      reviewedAt: translation.reviewedAt}};
 }

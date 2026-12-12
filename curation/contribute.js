@@ -1,10 +1,10 @@
 import {randomUUID} from 'node:crypto';
-import {known, text, requireRule} from './rules.js';
+import {known, text, requireRule, translationRecord} from './rules.js';
 
 export function collect(input, at) {
   const section = known(input.area);
   requireRule(['text', 'none'].includes(input.consent), 'bad_consent', '请选择文字投稿的公开授权', 422);
-  return {
+  const letter = {
     id: 'letter-' + randomUUID().replaceAll('-', ''),
     area: section.id,
     title: text(input.title, '明信片题名', 48),
@@ -14,4 +14,10 @@ export function collect(input, at) {
     artwork: null,
     receivedAt: at,
   };
+  const supplied = input.english ?? input.translation;
+  if (supplied !== undefined && supplied !== null) {
+    letter.translation = translationRecord(
+      {text: supplied, scope: input.translationScope ?? input.scope}, letter, at);
+  }
+  return letter;
 }
